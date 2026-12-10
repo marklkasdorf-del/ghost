@@ -7,8 +7,28 @@ change behaviour.
 
 ## [Unreleased]
 
+### Added
+
+- **macOS: a first native slice.** `ghost-macos` finds elements through the
+  Accessibility API (`AXUIElement`), acts with `AXPress` and `AXValue` writes,
+  and captures the display through CoreGraphics, so `ghost-session`'s
+  act-then-verify runs on macOS. CGEvent input, the clipboard, per-window
+  capture, OCR and AX events are still an explicit `Unsupported`. Verified live
+  against an AppKit test app by `crates/ghost-macos/tests/live_ax.rs`
+  (`#[ignore]`d: it needs the Accessibility permission). `ghost doctor` checks
+  the Accessibility and Screen Recording grants. The build report is
+  `docs/macos-report.md`.
+
 ### Fixed
 
+- **The workspace builds on macOS.** `ghost-session` did not compile there:
+  `ghost-macos` was missing 16 functions the shared layer calls.
+- **`ghost_shell` on macOS.** It started `powershell`, and its emergency-stop
+  group tracker read `/proc`, so every shell was refused. It now runs bash and
+  reads the process table with `proc_pidinfo`.
+- **`ghost_browser_launch` finds Chrome, Chromium, Edge and Brave on macOS.**
+  Discovery only looked on `PATH`; the browsers are app bundles under
+  `/Applications` and `~/Applications`.
 - **Background clicks on web controls without InvokePattern.** `ghost_act
   action=click` in the background used to stop at InvokePattern and fail with
   "Element not actionable in background mode" on menu buttons (Chromium drops
