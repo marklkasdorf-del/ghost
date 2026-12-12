@@ -110,9 +110,19 @@ pub fn type_text(text: &str) -> Result<(), CoreError> {
     cg::post_all(&events)
 }
 
+/// How long Select All gets before Delete. Chrome routes Select All, a menu
+/// command, through its browser process, so a Delete posted straight behind it
+/// can reach the page first and leave all but the last character (9 of 120
+/// runs). Measured on Chrome 145: 40 ms cleared 120 of 120.
+const SELECT_ALL_SETTLE: std::time::Duration = std::time::Duration::from_millis(40);
+
 /// Select all, then delete (Cmd+A, Delete), as the other engines' Ctrl+A, Delete.
 pub fn clear_focused_field() -> Result<(), CoreError> {
-    post_keys(&clear_plan(held()))
+    let plan = clear_plan(held());
+    let (select_all, delete) = plan.split_at(SELECT_ALL_STEPS);
+    post_keys(select_all)?;
+    std::thread::sleep(SELECT_ALL_SETTLE);
+    post_keys(delete)
 }
 
 pub fn press_key(vk: VIRTUAL_KEY) -> Result<(), CoreError> {
@@ -190,6 +200,9 @@ const KEY_DELETE: u16 = 0x33; // the Backspace-position key
 fn press_plan(vk: VIRTUAL_KEY, flags: CGEventFlags) -> Vec<KeyStep> {
     vec![(vk.0, true, flags), (vk.0, false, flags)]
 }
+
+/// The steps of [`clear_plan`] that make up Select All; Delete is the rest.
+const SELECT_ALL_STEPS: usize = 4;
 
 fn clear_plan(held: CGEventFlags) -> Vec<KeyStep> {
     let cmd = held | CGEventFlags::CGEventFlagCommand;
@@ -309,6 +322,16 @@ mod tests {
     fn a_press_is_a_down_then_an_up_with_the_held_modifiers() {
         let cmd = CGEventFlags::CGEventFlagCommand;
         assert_eq!(press_plan(VIRTUAL_KEY(0x08), cmd), vec![(0x08, true, cmd), (0x08, false, cmd)]);
+    }
+
+    #[test]
+    fn clearing_a_field_posts_select_all_and_delete_apart() {
+        // The pause goes between the two, with Cmd already let go of: Select All
+        // is the first four steps and Delete the last two.
+        let plan = clear_plan(CGEventFlags::empty());
+        let (select_all, delete) = plan.split_at(SELECT_ALL_STEPS);
+        assert_eq!(select_all.iter().map(|s| (s.0, s.1)).collect::<Vec<_>>(), [(0x37, true), (KEY_A, true), (KEY_A, false), (0x37, false)]);
+        assert_eq!(delete.iter().map(|s| (s.0, s.1)).collect::<Vec<_>>(), [(KEY_DELETE, true), (KEY_DELETE, false)]);
     }
 
     #[test]

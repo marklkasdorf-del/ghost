@@ -40,6 +40,50 @@ impl GhostElement {
         crate::engine::uia::patterns::is_editable_role(self.inner.control_type())
     }
 
+    /// True for a secure (password) text field. Only macOS reports it today: its
+    /// accessibility value is bullets, never the text. The other engines return
+    /// false, which says "not known to be secure", not "readable".
+    pub fn is_secure(&self) -> bool {
+        #[cfg(target_os = "macos")]
+        {
+            self.inner.is_secure()
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            false
+        }
+    }
+
+    /// True for a text area inside a web page, which may be a contenteditable
+    /// element: writing its value through accessibility updates the page's DOM
+    /// but sends no `input` event, so the page's own script never hears of it.
+    /// Only macOS reports it today; the other engines return false.
+    pub fn is_web_text_area(&self) -> bool {
+        #[cfg(target_os = "macos")]
+        {
+            self.inner.is_web_text_area()
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            false
+        }
+    }
+
+    /// True when the OS foreground window belongs to the app that owns this
+    /// element, so a key event posted now reaches that app. macOS only; the
+    /// other engines return false (nothing there asks).
+    pub fn owns_foreground(&self) -> bool {
+        #[cfg(target_os = "macos")]
+        {
+            let front = crate::engine::system::window_pid(crate::engine::system::foreground_window());
+            front != 0 && self.inner.ax().and_then(|ax| ax.pid()) == Some(front)
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            false
+        }
+    }
+
     /// True if the element is scrolled/collapsed out of view (stale rect).
     pub fn is_offscreen(&self) -> bool {
         self.inner.is_offscreen()
@@ -90,6 +134,12 @@ impl GhostElement {
     /// role with no ValuePattern (see [`pick_value`]).
     pub fn typed_value(&self) -> String {
         read_value(&self.inner)
+    }
+
+    /// True when the element reports a value at all, even an empty one. A field
+    /// that does not is unreadable, which a read-back must not mistake for empty.
+    pub fn value_readable(&self) -> bool {
+        self.inner.value_text().is_some()
     }
 
     /// Get the element's current text SELECTION via TextPattern (empty if none /
