@@ -102,6 +102,13 @@ change behaviour.
   `type_text_with_clear_replaces_what_a_field_holds` in
   `crates/ghost-browser/tests/tab_type.rs`. A selector inside an iframe is
   still not reachable by `type_text` (it waits the full 10 s, then fails).
+- **macOS `clear_focused_field` empties a Chrome field every time.** Select All
+  is a menu command Chrome handles in its browser process, so the Delete posted
+  right behind it sometimes reached the page first and left all but the last
+  character (116 of 120 cleared, `Ok` returned). It now waits 40 ms between the
+  two (120 of 120). Proven by `clear_focused_field_empties_a_chrome_field_every_time`
+  in `crates/ghost-session/tests/live_web_fields.rs`. An app with no Select All
+  menu item is a separate case and is not changed here.
 - **Background clicks on web controls without InvokePattern.** `ghost_act
   action=click` in the background used to stop at InvokePattern and fail with
   "Element not actionable in background mode" on menu buttons (Chromium drops
