@@ -47,6 +47,11 @@ extern "C" {
     fn AXValueGetValue(value: CFTypeRef, ty: u32, out: *mut c_void) -> bool;
 }
 
+extern "C" {
+    // libproc, part of libSystem: the executable path of a process.
+    fn proc_pidpath(pid: i32, buf: *mut c_void, size: u32) -> i32;
+}
+
 /// Whether the app that launched this process is trusted for Accessibility.
 /// The grant belongs to that app (a terminal, an MCP host), not to the binary.
 pub fn is_trusted() -> bool {
@@ -274,6 +279,19 @@ pub fn cf_to_string(v: &CFType) -> Option<String> {
         return Some(bool::from(b).to_string());
     }
     None
+}
+
+/// The executable path of process `pid`, `None` when it is gone or not ours to read.
+pub fn pid_path(pid: u32) -> Option<std::path::PathBuf> {
+    // PROC_PIDPATHINFO_MAXSIZE is 4 * MAXPATHLEN.
+    let mut buf = vec![0u8; 4096];
+    // SAFETY: `buf` is 4096 writable bytes, the size passed.
+    let n = unsafe { proc_pidpath(pid as i32, buf.as_mut_ptr().cast(), buf.len() as u32) };
+    if n <= 0 {
+        return None;
+    }
+    buf.truncate(n as usize);
+    String::from_utf8(buf).ok().map(Into::into)
 }
 
 // Window handles: interned AX window elements, as ghost-linux interns AT-SPI
