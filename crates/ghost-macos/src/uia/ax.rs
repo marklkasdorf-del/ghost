@@ -588,9 +588,47 @@ pub fn all_windows() -> Result<Vec<Ax>, AXError> {
 
 /// The frontmost app's focused window, if any.
 pub fn focused_window() -> Result<Option<Ax>, AXError> {
-    let Some(sys) = Ax::system_wide() else { return Ok(None) };
-    let Some(app) = sys.attr("AXFocusedApplication")?.map(|inner| Ax { inner }) else { return Ok(None) };
+    let Some(app) = focused_app()? else { return Ok(None) };
     Ok(app.element_attr("AXFocusedWindow"))
+}
+
+/// The frontmost app as an AX element.
+///
+/// The system-wide `AXFocusedApplication` can fail with
+/// `kAXErrorCannotComplete` while an app is plainly frontmost (seen with
+/// Safari in front on macOS 26.6), even though the same app answers when
+/// asked by pid. So on any error other than a missing permission, fall back
+/// to the owner of the frontmost on-screen normal window.
+fn focused_app() -> Result<Option<Ax>, AXError> {
+    let Some(sys) = Ax::system_wide() else { return Ok(None) };
+    // SAFETY: `sys` holds a valid element. The timeout is a plain f32.
+    unsafe { AXUIElementSetMessagingTimeout(sys.inner.as_CFTypeRef(), 1.5) };
+    match sys.attr("AXFocusedApplication") {
+        Ok(app) => Ok(app.map(|inner| Ax { inner })),
+        Err(e) if e == AX_API_DISABLED => Err(e),
+        Err(e) => match frontmost_pid().and_then(Ax::app) {
+            Some(app) => Ok(Some(app)),
+            None => Err(e),
+        },
+    }
+}
+
+/// Owner of the frontmost on-screen normal (layer 0) window.
+fn frontmost_pid() -> Option<i32> {
+    use core_graphics::window::{
+        copy_window_info, kCGNullWindowID, kCGWindowListExcludeDesktopElements, kCGWindowListOptionOnScreenOnly,
+    };
+    let list = copy_window_info(kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements, kCGNullWindowID)?;
+    let layer_key = CFString::new("kCGWindowLayer");
+    let pid_key = CFString::new("kCGWindowOwnerPID");
+    list.iter().find_map(|item| {
+        // SAFETY: each element of the window-info array is a CFDictionary.
+        let d: CFDictionary<CFString, CFType> = unsafe { CFDictionary::wrap_under_get_rule(*item as _) };
+        match (dict_i64(&d, &layer_key), dict_i64(&d, &pid_key)) {
+            (Some(0), Some(p)) => Some(p as i32),
+            _ => None,
+        }
+    })
 }
 
 /// The frontmost app's focused UI element (`AXFocusedUIElement`), if any.
@@ -598,10 +636,7 @@ pub fn focused_window() -> Result<Option<Ax>, AXError> {
 /// Messaging is bounded to 1.5 s, the same cap as [`Ax::app`]: the default of
 /// 0 waits forever, and a hung target must not stall a clear.
 pub fn focused_ui_element() -> Result<Option<Ax>, AXError> {
-    let Some(sys) = Ax::system_wide() else { return Ok(None) };
-    // SAFETY: each receiver holds a valid element. The timeout is a plain f32.
-    unsafe { AXUIElementSetMessagingTimeout(sys.inner.as_CFTypeRef(), 1.5) };
-    let Some(app) = sys.attr("AXFocusedApplication")?.map(|inner| Ax { inner }) else { return Ok(None) };
+    let Some(app) = focused_app()? else { return Ok(None) };
     // SAFETY: `app` holds a valid element.
     unsafe { AXUIElementSetMessagingTimeout(app.inner.as_CFTypeRef(), 1.5) };
     let Some(el) = app.element_attr("AXFocusedUIElement") else { return Ok(None) };
