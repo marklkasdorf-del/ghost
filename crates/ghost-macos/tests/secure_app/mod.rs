@@ -111,7 +111,8 @@ fn build_app() -> std::path::PathBuf {
     if let Some(p) = std::env::var_os("GHOST_SECURE_APP").or_else(|| std::env::var_os("SECURE_APP")) {
         return p.into();
     }
-    let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("testapp/SecureApp.swift");
+    // Through ../ghost-macos so the path holds when ghost-session includes this module too.
+    let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../ghost-macos/testapp/SecureApp.swift");
     let out = std::env::temp_dir().join("ghost-macos-SecureApp");
     let st = Command::new("swiftc").arg("-O").arg(&src).arg("-o").arg(&out).status().expect("swiftc (Xcode) is required");
     assert!(st.success(), "swiftc failed");
