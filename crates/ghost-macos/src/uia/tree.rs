@@ -213,7 +213,13 @@ fn window_for(hwnd: isize) -> Result<Vec<(Ax, isize)>, CoreError> {
     ax::resolve_window(hwnd).map(|w| vec![(w, hwnd)]).ok_or(CoreError::WindowGone)
 }
 
+/// Every interactive element in `windows`. A fresh Electron window still shows
+/// its title-bar buttons before it is asked for its web tree, so the search is
+/// never empty and [`collect`] would not ask: describe asks first.
 fn describe(windows: &[(Ax, isize)]) -> Vec<ElementDescriptor> {
+    for (w, _) in windows {
+        enable_web_tree(w);
+    }
     collect(windows, 2000, |e| INTERACTIVE_ROLES.contains(&e.role_name()))
         .iter()
         .map(UiaElement::descriptor)
